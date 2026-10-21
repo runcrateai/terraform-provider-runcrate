@@ -7,13 +7,13 @@ import (
 	"reflect"
 	"testing"
 
-	"github.com/aeonmindai/terraform-provider-runcrate/internal/client"
 	"github.com/hashicorp/terraform-plugin-testing/helper/resource"
 	"github.com/hashicorp/terraform-plugin-testing/knownvalue"
 	"github.com/hashicorp/terraform-plugin-testing/plancheck"
 	"github.com/hashicorp/terraform-plugin-testing/statecheck"
 	"github.com/hashicorp/terraform-plugin-testing/terraform"
 	"github.com/hashicorp/terraform-plugin-testing/tfjsonpath"
+	"github.com/runcrateai/terraform-provider-runcrate/internal/client"
 )
 
 func instanceConfig(f *fakeAPI, name string, maxRuntime int) string {

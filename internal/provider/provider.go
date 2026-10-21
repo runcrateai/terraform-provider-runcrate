@@ -8,13 +8,13 @@ import (
 	"os"
 	"strings"
 
-	"github.com/aeonmindai/terraform-provider-runcrate/internal/client"
 	"github.com/hashicorp/terraform-plugin-framework/datasource"
 	"github.com/hashicorp/terraform-plugin-framework/path"
 	"github.com/hashicorp/terraform-plugin-framework/provider"
 	"github.com/hashicorp/terraform-plugin-framework/provider/schema"
 	"github.com/hashicorp/terraform-plugin-framework/resource"
 	"github.com/hashicorp/terraform-plugin-framework/types"
+	"github.com/runcrateai/terraform-provider-runcrate/internal/client"
 )
 
 // Environment variables the provider reads when its arguments are not set.

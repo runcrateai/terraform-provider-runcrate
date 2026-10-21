@@ -16,9 +16,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/aeonmindai/terraform-provider-runcrate/internal/client"
 	"github.com/hashicorp/terraform-plugin-framework/providerserver"
 	"github.com/hashicorp/terraform-plugin-go/tfprotov6"
+	"github.com/runcrateai/terraform-provider-runcrate/internal/client"
 )
 
 func TestMain(m *testing.M) {

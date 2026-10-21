@@ -7,8 +7,8 @@ import (
 	"flag"
 	"log"
 
-	"github.com/aeonmindai/terraform-provider-runcrate/internal/provider"
 	"github.com/hashicorp/terraform-plugin-framework/providerserver"
+	"github.com/runcrateai/terraform-provider-runcrate/internal/provider"
 )
 
 // version is set by goreleaser.
@@ -20,7 +20,7 @@ func main() {
 	flag.Parse()
 
 	err := providerserver.Serve(context.Background(), provider.New(version), providerserver.ServeOpts{
-		Address: "registry.terraform.io/aeonmindai/runcrate",
+		Address: "registry.terraform.io/runcrateai/runcrate",
 		Debug:   debug,
 	})
 	if err != nil {

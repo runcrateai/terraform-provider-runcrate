@@ -1,4 +1,4 @@
-module github.com/aeonmindai/terraform-provider-runcrate
+module github.com/runcrateai/terraform-provider-runcrate
 
 go 1.25.8
 

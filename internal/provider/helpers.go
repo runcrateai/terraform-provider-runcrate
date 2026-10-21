@@ -8,9 +8,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/aeonmindai/terraform-provider-runcrate/internal/client"
 	"github.com/hashicorp/terraform-plugin-framework/diag"
 	"github.com/hashicorp/terraform-plugin-framework/types"
+	"github.com/runcrateai/terraform-provider-runcrate/internal/client"
 )
 
 // clientFrom is the configured client, or an error diagnostic when the provider data is wrong.

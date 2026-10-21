@@ -3,7 +3,7 @@
 Launch GPU machines on [Runcrate](https://www.runcrate.ai/?utm_source=terraform&utm_medium=directory&utm_campaign=gpu_pricing)
 from Terraform or OpenTofu, with the SSH keys, HTTPS links, firewall rules, volumes and schedules that go with them.
 
-- Registry address: `aeonmindai/runcrate` ([Terraform Registry](https://registry.terraform.io/providers/aeonmindai/runcrate), [OpenTofu Registry](https://search.opentofu.org/provider/aeonmindai/runcrate))
+- Registry address: `runcrateai/runcrate` ([Terraform Registry](https://registry.terraform.io/providers/runcrateai/runcrate), [OpenTofu Registry](https://search.opentofu.org/provider/runcrateai/runcrate))
 - Documentation: [`docs/`](docs/index.md), also on both registries
 
 ## What it manages
@@ -33,7 +33,7 @@ Every resource can be imported.
 terraform {
   required_providers {
     runcrate = {
-      source  = "aeonmindai/runcrate"
+      source  = "runcrateai/runcrate"
       version = "~> 0.1"
     }
   }
@@ -58,7 +58,7 @@ The same block works in OpenTofu.
    ```hcl
    terraform {
      required_providers {
-       runcrate = { source = "aeonmindai/runcrate" }
+       runcrate = { source = "runcrateai/runcrate" }
      }
    }
 
@@ -155,7 +155,7 @@ To try a local build, point Terraform at it with `dev_overrides`:
 # ~/.terraformrc
 provider_installation {
   dev_overrides {
-    "aeonmindai/runcrate" = "/path/to/go/bin"
+    "runcrateai/runcrate" = "/path/to/go/bin"
   }
   direct {}
 }

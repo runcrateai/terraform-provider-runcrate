@@ -51,7 +51,7 @@ signs:
       - "${artifact}"
 release:
   github:
-    owner: aeonmindai
+    owner: runcrateai
     name: terraform-provider-runcrate
   extra_files:
     - glob: 'terraform-registry-manifest.json'

@@ -6,7 +6,7 @@ registries read. GoReleaser never gets a GitHub token: it builds with `--skip=pu
 
 ## What you need
 
-- `go`, `goreleaser` (v2), `gpg`, `gh` signed in as an owner of the `aeonmindai` organization.
+- `go`, `goreleaser` (v2), `gpg`, `gh` signed in as an owner of the `runcrateai` organization.
 - The signing key, in the macOS login keychain:
   - `runcrate-terraform-gpg-private`: the armored private key, base64.
   - `runcrate-terraform-gpg-passphrase`: its passphrase.
@@ -22,12 +22,12 @@ The registries require a public GitHub repository named `terraform-provider-<nam
 
 ```shell
 cd ~/Documents/GitHub/terraform-provider-runcrate
-gh repo create aeonmindai/terraform-provider-runcrate --public \
+gh repo create runcrateai/terraform-provider-runcrate --public \
   --description "Terraform and OpenTofu provider for Runcrate GPU cloud" \
   --homepage "https://www.runcrate.ai/?utm_source=terraform&utm_medium=directory&utm_campaign=gpu_pricing" \
   --source . --remote origin
 git push -u origin main
-gh repo edit aeonmindai/terraform-provider-runcrate --add-topic terraform-provider,opentofu-provider,terraform,opentofu,gpu,runcrate
+gh repo edit runcrateai/terraform-provider-runcrate --add-topic terraform-provider,opentofu-provider,terraform,opentofu,gpu,runcrate
 ```
 
 ### 2. Check, then tag
@@ -83,7 +83,7 @@ Upload exactly those files (not `dist/artifacts.json`, `dist/metadata.json`, `di
 
 ```shell
 cd dist
-gh release create v0.1.0 --repo aeonmindai/terraform-provider-runcrate \
+gh release create v0.1.0 --repo runcrateai/terraform-provider-runcrate \
   --title "v0.1.0" --notes-file ../CHANGELOG.md \
   terraform-provider-runcrate_0.1.0_darwin_amd64.zip \
   terraform-provider-runcrate_0.1.0_darwin_arm64.zip \
@@ -99,21 +99,21 @@ cd ..
 
 ### 5. Publish on the Terraform Registry
 
-1. Sign in at <https://registry.terraform.io> with GitHub, as an owner of `aeonmindai`, and allow the registry to read
+1. Sign in at <https://registry.terraform.io> with GitHub, as an owner of `runcrateai`, and allow the registry to read
    the organization.
-2. User settings, **Signing Keys**: add the contents of `.release/public-key.asc` for the `aeonmindai` namespace.
-3. **Publish**, **Provider**: pick `aeonmindai/terraform-provider-runcrate`, category "Infrastructure"
+2. User settings, **Signing Keys**: add the contents of `.release/public-key.asc` for the `runcrateai` namespace.
+3. **Publish**, **Provider**: pick `runcrateai/terraform-provider-runcrate`, category "Infrastructure"
    (or "Cloud Automation"), and publish. The registry reads v0.1.0 from the GitHub release and installs a webhook, so
    later tags publish on their own once their release assets are up.
-4. Check: <https://registry.terraform.io/providers/aeonmindai/runcrate/latest>, then `terraform init` the README
+4. Check: <https://registry.terraform.io/providers/runcrateai/runcrate/latest>, then `terraform init` the README
    quick start in an empty directory.
 
 ### 6. Publish on the OpenTofu Registry
 
 Open a "Submit new Provider" issue at <https://github.com/opentofu/registry/issues/new/choose> with the repository
-`aeonmindai/terraform-provider-runcrate`, then a "Submit new Provider Signing Key" issue for the `aeonmindai`
+`runcrateai/terraform-provider-runcrate`, then a "Submit new Provider Signing Key" issue for the `runcrateai`
 namespace with the contents of `.release/public-key.asc`. Once both are merged the registry picks up the GitHub
-releases on its own. Check <https://search.opentofu.org/provider/aeonmindai/runcrate> and `tofu init`.
+releases on its own. Check <https://search.opentofu.org/provider/runcrateai/runcrate> and `tofu init`.
 
 ## Later releases
 

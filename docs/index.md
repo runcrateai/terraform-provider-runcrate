@@ -41,7 +41,7 @@ every option you can launch with its live `price_per_hour`, lowest first, and `r
 terraform {
   required_providers {
     runcrate = {
-      source  = "aeonmindai/runcrate"
+      source  = "runcrateai/runcrate"
       version = "~> 0.1"
     }
   }
@@ -64,7 +64,7 @@ A GPU machine with an SSH key, a firewall rule and an HTTPS link:
 terraform {
   required_providers {
     runcrate = {
-      source  = "aeonmindai/runcrate"
+      source  = "runcrateai/runcrate"
       version = "~> 0.1"
     }
   }

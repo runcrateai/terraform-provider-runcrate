@@ -1,7 +1,7 @@
 terraform {
   required_providers {
     runcrate = {
-      source  = "aeonmindai/runcrate"
+      source  = "runcrateai/runcrate"
       version = "~> 0.1"
     }
   }
