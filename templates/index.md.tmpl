@@ -1,0 +1,46 @@
+---
+page_title: "Runcrate Provider"
+description: |-
+  Manage Runcrate GPU instances, HTTPS links, SSH keys, firewall rules, volumes and schedules.
+---
+
+# Runcrate Provider
+
+[Runcrate](https://www.runcrate.ai/?utm_source=terraform&utm_medium=directory&utm_campaign=gpu_pricing) is a GPU cloud billed per hour. This provider launches
+machines on it and manages what goes with them: SSH keys, HTTPS links to a port, firewall rules, volumes and schedules.
+It works with Terraform and OpenTofu.
+
+## Authentication
+
+The provider uses a Runcrate API key (`rc_live_...`). Create one in the
+[dashboard](https://www.runcrate.ai/dashboard/api-keys?utm_source=terraform&utm_medium=directory&utm_campaign=gpu_pricing) and export it:
+
+```shell
+export RUNCRATE_API_KEY=rc_live_...
+```
+
+## Environments
+
+An API key manages one environment: everything the provider creates lands in the environment the key belongs to, and is
+billed to its budget. Create environments, set their budgets and make keys for them in the dashboard. To manage several
+environments from one configuration, give each its own provider alias and key. The `runcrate_environment` data source
+reads the key's environment.
+
+Secret values are also set in the dashboard. Every machine launched in the environment gets them as environment
+variables, and Terraform never sees them; the `runcrate_secrets` data source lists their names.
+
+## Prices
+
+Prices change with supply, so read them rather than hard-coding them: the `runcrate_instance_types` data source lists
+every option you can launch with its live `price_per_hour`, lowest first, and `runcrate_instance` reports the
+`price_per_hour` of the machine it launched. See [GPU pricing](https://www.runcrate.ai/pricing?utm_source=terraform&utm_medium=directory&utm_campaign=gpu_pricing).
+
+## Example Usage
+
+{{tffile "examples/provider/provider.tf"}}
+
+A GPU machine with an SSH key, a firewall rule and an HTTPS link:
+
+{{tffile "examples/full/main.tf"}}
+
+{{ .SchemaMarkdown | trimspace }}
