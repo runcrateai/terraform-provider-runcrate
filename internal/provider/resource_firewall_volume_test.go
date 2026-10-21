@@ -171,9 +171,9 @@ func TestUnitVolume(t *testing.T) {
 
 func TestUnitVolumeInsufficientCredits(t *testing.T) {
 	f := newFakeAPI(t)
-	f.failNextPost("/storage", 402, "insufficient_credits", "Insufficient credits. Need $0.35 for the first week.")
+	f.failNextPost("/storage", 402, "insufficient_credits", "Insufficient credits for the first week.")
 	resource.UnitTest(t, resource.TestCase{
 		ProtoV6ProviderFactories: protoV6ProviderFactories,
-		Steps:                    []resource.TestStep{{Config: volumeConfig(f, 50), ExpectError: errRe("402 (insufficient_credits): Insufficient credits.")}},
+		Steps:                    []resource.TestStep{{Config: volumeConfig(f, 50), ExpectError: errRe("402 (insufficient_credits): Insufficient credits for the first week.")}},
 	})
 }
