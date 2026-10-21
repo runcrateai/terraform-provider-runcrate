@@ -133,6 +133,8 @@ data "runcrate_templates" "runners" {
 }
 data "runcrate_templates" "all" {}
 data "runcrate_storage_regions" "all" {}
+data "runcrate_environment" "current" {}
+data "runcrate_secrets" "env" {}
 `,
 			ConfigStateChecks: []statecheck.StateCheck{
 				statecheck.ExpectKnownValue("data.runcrate_instance_types.h100", tfjsonpath.New("instance_types"), knownvalue.ListExact([]knownvalue.Check{
@@ -148,6 +150,12 @@ data "runcrate_storage_regions" "all" {}
 						"image":        knownvalue.StringExact("vllm/vllm-openai:latest"),
 						"env_var_keys": knownvalue.ListExact([]knownvalue.Check{knownvalue.StringExact("MODEL"), knownvalue.StringExact("HF_TOKEN")}),
 					}),
+				})),
+				// The key's own environment, though the workspace has two.
+				statecheck.ExpectKnownValue("data.runcrate_environment.current", tfjsonpath.New("id"), knownvalue.StringExact("env-main")),
+				statecheck.ExpectKnownValue("data.runcrate_environment.current", tfjsonpath.New("name"), knownvalue.StringExact("main")),
+				statecheck.ExpectKnownValue("data.runcrate_secrets.env", tfjsonpath.New("names"), knownvalue.ListExact([]knownvalue.Check{
+					knownvalue.StringExact("HF_TOKEN"), knownvalue.StringExact("WANDB_PROJECT"),
 				})),
 				// Every page is read.
 				statecheck.ExpectKnownValue("data.runcrate_templates.all", tfjsonpath.New("templates"), knownvalue.ListSizeExact(2)),

@@ -18,7 +18,6 @@ func newTestClient(t *testing.T, srv *httptest.Server, waits *[]time.Duration) *
 	c, err := New(Config{
 		APIKey:    "rc_live_test",
 		BaseURL:   srv.URL + "/api/v1",
-		ProjectID: "proj-1",
 		UserAgent: "test-agent",
 		Sleep: func(_ context.Context, d time.Duration) error {
 			*waits = append(*waits, d)
@@ -41,7 +40,10 @@ func TestNewRequiresKeyAndAbsoluteURL(t *testing.T) {
 	if _, err := New(Config{}); err == nil {
 		t.Fatal("expected an error without an API key")
 	}
-	if _, err := New(Config{APIKey: "k", BaseURL: "not a url"}); err == nil {
+	if _, err := New(Config{APIKey: "eyJ.session.token"}); err == nil {
+		t.Fatal("expected an error for a key that is not rc_live_")
+	}
+	if _, err := New(Config{APIKey: "rc_live_k", BaseURL: "not a url"}); err == nil {
 		t.Fatal("expected an error for a relative base URL")
 	}
 }
@@ -53,9 +55,6 @@ func TestDoSendsHeadersAndDecodesEnvelope(t *testing.T) {
 		}
 		if got := r.Header.Get("Authorization"); got != "Bearer rc_live_test" {
 			t.Errorf("Authorization = %q", got)
-		}
-		if got := r.Header.Get("X-Project-Id"); got != "proj-1" {
-			t.Errorf("X-Project-Id = %q", got)
 		}
 		if got := r.Header.Get("User-Agent"); got != "test-agent" {
 			t.Errorf("User-Agent = %q", got)
@@ -259,5 +258,36 @@ func TestTemplatesReadsEveryPage(t *testing.T) {
 	}
 	if len(got) != 2 || got[1].ID != "t2" {
 		t.Fatalf("templates = %+v", got)
+	}
+}
+
+func TestCurrentEnvironmentIsTheOneTheKeyCanRead(t *testing.T) {
+	var gets atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/api/v1/environments":
+			writeJSON(w, 200, `{"data":[{"id":"e-default","name":"main","is_default":true},{"id":"e-key","name":"ci","is_default":false}]}`)
+		case "/api/v1/environments/e-default":
+			gets.Add(1)
+			writeJSON(w, 404, `{"error":{"code":"not_found","message":"Environment not found"}}`)
+		case "/api/v1/environments/e-key":
+			gets.Add(1)
+			writeJSON(w, 200, `{"data":{"id":"e-key","name":"ci","is_default":false,"monthly_budget_usd":50,"month_to_date_usd":1.5,"budget_remaining_usd":48.5}}`)
+		}
+	}))
+	defer srv.Close()
+	var waits []time.Duration
+	c := newTestClient(t, srv, &waits)
+	for range 2 {
+		env, err := c.CurrentEnvironment(context.Background())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if env.ID != "e-key" || env.MonthlyBudgetUSD == nil || *env.MonthlyBudgetUSD != 50 {
+			t.Fatalf("env = %+v", env)
+		}
+	}
+	if gets.Load() != 2 {
+		t.Fatalf("environment reads = %d, want 2 (then cached)", gets.Load())
 	}
 }

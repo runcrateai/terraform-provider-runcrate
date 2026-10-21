@@ -25,6 +25,7 @@ var (
 	_ resource.Resource                   = &FirewallRuleResource{}
 	_ resource.ResourceWithImportState    = &FirewallRuleResource{}
 	_ resource.ResourceWithValidateConfig = &FirewallRuleResource{}
+	_ resource.ResourceWithModifyPlan     = &FirewallRuleResource{}
 )
 
 func NewFirewallRuleResource() resource.Resource { return &FirewallRuleResource{} }
@@ -54,6 +55,7 @@ func (r *FirewallRuleResource) Schema(_ context.Context, _ resource.SchemaReques
 	resp.Schema = schema.Schema{
 		MarkdownDescription: "A rule of an environment's firewall: it opens a TCP or UDP port, or a range, on every machine of the environment " +
 			"to the addresses in `sources`. Machines apply a change within about 30 seconds. An environment has at most 50 rules. " +
+			"Rules are managed in the API key's environment: an API key manages one environment, and environments are created in the dashboard. " +
 			"To serve a web app over HTTPS, use `runcrate_instance_link` instead.",
 		Attributes: map[string]schema.Attribute{
 			"id": schema.StringAttribute{
@@ -62,9 +64,11 @@ func (r *FirewallRuleResource) Schema(_ context.Context, _ resource.SchemaReques
 				PlanModifiers:       []planmodifier.String{stringplanmodifier.UseStateForUnknown()},
 			},
 			"environment_id": schema.StringAttribute{
-				MarkdownDescription: "The environment ID, or `current` for the environment the API key belongs to. Changing it replaces the rule.",
-				Required:            true,
-				PlanModifiers:       []planmodifier.String{stringplanmodifier.RequiresReplace()},
+				MarkdownDescription: "The environment of the rule: the API key's environment, which is also the default. " +
+					"Setting another environment fails at plan time, since an API key manages only its own.",
+				Optional:      true,
+				Computed:      true,
+				PlanModifiers: []planmodifier.String{stringplanmodifier.UseStateForUnknown(), stringplanmodifier.RequiresReplaceIfConfigured()},
 			},
 			"protocol": schema.StringAttribute{
 				MarkdownDescription: "`tcp` or `udp`.",
@@ -149,6 +153,33 @@ func (r *FirewallRuleResource) ValidateConfig(ctx context.Context, req resource.
 	}
 	if !cfg.Description.IsNull() && !cfg.Description.IsUnknown() && strings.ContainsAny(cfg.Description.ValueString(), "\n\r\t") {
 		resp.Diagnostics.AddAttributeError(path.Root("description"), "Invalid description", "description must be a single line.")
+	}
+}
+
+// ModifyPlan plans the rule in the API key's environment and refuses any other.
+func (r *FirewallRuleResource) ModifyPlan(ctx context.Context, req resource.ModifyPlanRequest, resp *resource.ModifyPlanResponse) {
+	if req.Plan.Raw.IsNull() || r.client == nil {
+		return // A destroy, or the provider is not configured yet.
+	}
+	var configured types.String
+	resp.Diagnostics.Append(req.Config.GetAttribute(ctx, path.Root("environment_id"), &configured)...)
+	if resp.Diagnostics.HasError() || configured.IsUnknown() {
+		return
+	}
+	env, err := r.client.CurrentEnvironment(ctx)
+	if err != nil {
+		apiError(&resp.Diagnostics, "read the API key's environment", err)
+		return
+	}
+	if configured.IsNull() {
+		resp.Diagnostics.Append(resp.Plan.SetAttribute(ctx, path.Root("environment_id"), env.ID)...)
+		return
+	}
+	if configured.ValueString() != env.ID {
+		resp.Diagnostics.AddAttributeError(path.Root("environment_id"), "Not the API key's environment",
+			fmt.Sprintf("This API key manages environment %q (%s), so its firewall rules can only be managed there. "+
+				"An API key manages one environment: to manage rules in %s, configure a provider alias with that environment's API key. "+
+				"Environments are created in the dashboard.", env.Name, env.ID, configured.ValueString()))
 	}
 }
 
@@ -243,11 +274,26 @@ func (r *FirewallRuleResource) Delete(ctx context.Context, req resource.DeleteRe
 }
 
 func (r *FirewallRuleResource) ImportState(ctx context.Context, req resource.ImportStateRequest, resp *resource.ImportStateResponse) {
-	envID, ruleID, err := splitID(req.ID, "<environment_id>/<rule_id>")
+	// "<rule_id>" in the API key's environment, or "<environment_id>/<rule_id>".
+	ruleID, envID := req.ID, ""
+	if strings.Contains(req.ID, "/") {
+		var err error
+		if envID, ruleID, err = splitID(req.ID, "<rule_id> or <environment_id>/<rule_id>"); err != nil {
+			resp.Diagnostics.AddError("Invalid import ID", err.Error())
+			return
+		}
+	}
+	env, err := r.client.CurrentEnvironment(ctx)
 	if err != nil {
-		resp.Diagnostics.AddError("Invalid import ID", err.Error())
+		apiError(&resp.Diagnostics, "read the API key's environment", err)
 		return
 	}
+	if envID != "" && envID != env.ID {
+		resp.Diagnostics.AddError("Not the API key's environment",
+			fmt.Sprintf("This API key manages environment %q (%s) and can't import rules of %s.", env.Name, env.ID, envID))
+		return
+	}
+	envID = env.ID
 	resp.Diagnostics.Append(resp.State.SetAttribute(ctx, path.Root("environment_id"), envID)...)
 	resp.Diagnostics.Append(resp.State.SetAttribute(ctx, path.Root("id"), ruleID)...)
 }

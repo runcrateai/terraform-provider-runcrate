@@ -39,9 +39,7 @@ type fakeAPI struct {
 	t   *testing.T
 	srv *httptest.Server
 
-	mu sync.Mutex
-	// apiKey: act as an API key (environments can't be created or deleted).
-	apiKey     bool
+	mu         sync.Mutex
 	currentEnv string
 	nextID     int
 	sshKeys    []*client.SSHKey
@@ -79,7 +77,8 @@ func newFakeAPI(t *testing.T) *fakeAPI {
 		t:          t,
 		currentEnv: "env-main",
 		envs: map[string]*client.Environment{
-			"env-main": {ID: "env-main", Name: "main", IsDefault: true, CreatedAt: "2026-10-01T00:00:00Z"},
+			"env-main":  {ID: "env-main", Name: "main", IsDefault: true, CreatedAt: "2026-10-01T00:00:00Z"},
+			"env-other": {ID: "env-other", Name: "other", CreatedAt: "2026-10-02T00:00:00Z"},
 		},
 		rules:      map[string][]*client.FirewallRule{},
 		volumes:    map[string]*client.Volume{},
@@ -172,6 +171,11 @@ func (f *fakeAPI) serve(w http.ResponseWriter, r *http.Request) {
 		f.scheduleRoutes(w, r, seg, body)
 	case "templates":
 		f.templateRoutes(w, r)
+	case "secrets":
+		reply(w, 200, []map[string]any{
+			{"key": "HF_TOKEN", "sensitive": true, "updated_at": "2026-10-20T00:00:00Z"},
+			{"key": "WANDB_PROJECT", "sensitive": false, "updated_at": "2026-10-19T00:00:00Z"},
+		}, nil)
 	default:
 		fail(w, 404, "not_found", "Not found")
 	}
@@ -227,63 +231,26 @@ func removeWhere[T any](list []T, match func(T) bool) []T {
 
 func (f *fakeAPI) environmentRoutes(w http.ResponseWriter, r *http.Request, seg []string, body map[string]any) {
 	if len(seg) == 1 {
-		switch r.Method {
-		case http.MethodGet:
-			out := []*client.Environment{}
-			for _, e := range f.envs {
-				out = append(out, e)
-			}
-			reply(w, 200, out, nil)
-		case http.MethodPost:
-			if f.apiKey {
-				fail(w, 403, "forbidden", "API keys cannot create environments. Sign in with `runcrate login` or use the dashboard.")
-				return
-			}
-			name, _ := body["name"].(string)
-			if !environmentNameRE.MatchString(name) {
-				fail(w, 422, "validation_error", "Invalid environment name.")
-				return
-			}
-			for _, e := range f.envs {
-				if e.Name == name {
-					fail(w, 409, "conflict", "An environment with that name already exists")
-					return
-				}
-			}
-			e := &client.Environment{ID: f.id("env"), Name: name, CreatedAt: "2026-10-21T00:00:00Z"}
-			f.envs[e.ID] = e
-			reply(w, 201, e, nil)
-		default:
-			fail(w, 405, "method_not_allowed", "Method not allowed")
+		out := []*client.Environment{}
+		for _, e := range f.envs {
+			out = append(out, e)
 		}
+		sort.Slice(out, func(i, j int) bool { return out[i].ID < out[j].ID })
+		reply(w, 200, out, nil)
 		return
 	}
+	// An API key acts only in its own environment: every other one reads as not found.
 	envID := seg[1]
-	if envID == "current" && len(seg) > 2 {
+	if envID == "current" {
 		envID = f.currentEnv
 	}
 	env, ok := f.envs[envID]
-	if !ok {
+	if !ok || envID != f.currentEnv {
 		fail(w, 404, "not_found", "Environment not found")
 		return
 	}
 	if len(seg) == 2 {
-		switch r.Method {
-		case http.MethodGet:
-			reply(w, 200, env, nil)
-		case http.MethodPatch:
-			if name, ok := body["name"].(string); ok {
-				env.Name = name
-			}
-			reply(w, 200, env, nil)
-		case http.MethodDelete:
-			if env.IsDefault {
-				fail(w, 400, "bad_request", "Cannot delete the default environment.")
-				return
-			}
-			delete(f.envs, envID)
-			w.WriteHeader(204)
-		}
+		reply(w, 200, env, nil)
 		return
 	}
 	f.firewallRoutes(w, r, envID, seg[3:], body)

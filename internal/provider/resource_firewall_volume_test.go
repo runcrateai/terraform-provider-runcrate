@@ -4,7 +4,6 @@ package provider
 
 import (
 	"fmt"
-	"regexp"
 	"testing"
 
 	"github.com/hashicorp/terraform-plugin-testing/helper/resource"
@@ -26,80 +25,32 @@ func expectInt(addr, attr string, want int64) statecheck.StateCheck {
 	return statecheck.ExpectKnownValue(addr, tfjsonpath.New(attr), knownvalue.Int64Exact(want))
 }
 
-// ─── runcrate_environment ───────────────────────────────────────────────────
-
-func environmentConfig(f *fakeAPI, name string) string {
-	return f.providerConfig() + fmt.Sprintf(`
-resource "runcrate_environment" "e" {
-  name = %q
-}
-`, name)
-}
-
-func TestUnitEnvironment(t *testing.T) {
-	f := newFakeAPI(t)
-	const addr = "runcrate_environment.e"
-	resource.UnitTest(t, resource.TestCase{
-		ProtoV6ProviderFactories: protoV6ProviderFactories,
-		Steps: []resource.TestStep{
-			{
-				Config:            environmentConfig(f, "staging"),
-				ConfigStateChecks: []statecheck.StateCheck{expectString(addr, "id", "env-1"), statecheck.ExpectKnownValue(addr, tfjsonpath.New("is_default"), knownvalue.Bool(false))},
-			},
-			{ResourceName: addr, ImportState: true, ImportStateVerify: true},
-			{
-				// Renaming is in place.
-				Config:            environmentConfig(f, "staging-eu"),
-				ConfigPlanChecks:  expectAction(addr, plancheck.ResourceActionUpdate),
-				ConfigStateChecks: []statecheck.StateCheck{expectString(addr, "id", "env-1"), expectString(addr, "name", "staging-eu")},
-			},
-			{
-				PreConfig:        func() { f.lock(func() { delete(f.envs, "env-1") }) },
-				Config:           environmentConfig(f, "staging-eu"),
-				ConfigPlanChecks: expectAction(addr, plancheck.ResourceActionCreate),
-			},
-		},
-	})
-}
-
-func TestUnitEnvironmentWithAPIKeyIsRefused(t *testing.T) {
-	f := newFakeAPI(t)
-	f.apiKey = true
-	resource.UnitTest(t, resource.TestCase{
-		ProtoV6ProviderFactories: protoV6ProviderFactories,
-		Steps: []resource.TestStep{
-			{Config: environmentConfig(f, "staging"), ExpectError: errRe("403 (forbidden): API keys cannot create environments")},
-			{Config: environmentConfig(f, "Bad_Name"), ExpectError: regexp.MustCompile(`must be lowercase letters`)},
-		},
-	})
-}
-
 // ─── runcrate_firewall_rule ─────────────────────────────────────────────────
 
-func firewallConfig(f *fakeAPI, env, sources, extra string) string {
+func firewallConfig(f *fakeAPI, sources, extra string) string {
 	return f.providerConfig() + fmt.Sprintf(`
 resource "runcrate_firewall_rule" "r" {
-  environment_id = %q
-  protocol       = "tcp"
-  port_from      = 8080
-  sources        = %s
+  protocol  = "tcp"
+  port_from = 8080
+  sources   = %s
   %s
 }
-`, env, sources, extra)
+`, sources, extra)
 }
 
 func TestUnitFirewallRule(t *testing.T) {
 	f := newFakeAPI(t)
-	f.envs["env-other"] = f.envs["env-main"]
 	const addr = "runcrate_firewall_rule.r"
 	resource.UnitTest(t, resource.TestCase{
 		ProtoV6ProviderFactories: protoV6ProviderFactories,
 		Steps: []resource.TestStep{
 			{
 				// "anywhere" and a bare IP are stored as CIDRs; the configured spelling stays.
-				Config: firewallConfig(f, "current", `["anywhere", "198.51.100.4"]`, ""),
+				Config: firewallConfig(f, `["anywhere", "198.51.100.4"]`, ""),
 				ConfigStateChecks: []statecheck.StateCheck{
 					expectString(addr, "id", "rule-1"),
+					// The rule lands in the API key's environment.
+					expectString(addr, "environment_id", "env-main"),
 					expectInt(addr, "port_to", 8080),
 					statecheck.ExpectKnownValue(addr, tfjsonpath.New("sources"), knownvalue.SetExact([]knownvalue.Check{
 						knownvalue.StringExact("anywhere"), knownvalue.StringExact("198.51.100.4"),
@@ -109,14 +60,14 @@ func TestUnitFirewallRule(t *testing.T) {
 			{
 				ResourceName:      addr,
 				ImportState:       true,
-				ImportStateId:     "current/rule-1",
+				ImportStateId:     "rule-1",
 				ImportStateVerify: true,
 				// Imported sources are the API's CIDRs.
 				ImportStateVerifyIgnore: []string{"sources"},
 			},
 			{
 				// A range, a description and narrower sources change in place.
-				Config: firewallConfig(f, "current", `["203.0.113.0/24"]`, `port_to = 8090
+				Config: firewallConfig(f, `["203.0.113.0/24"]`, `port_to = 8090
   description = "web"`),
 				ConfigPlanChecks: expectAction(addr, plancheck.ResourceActionUpdate),
 				ConfigStateChecks: []statecheck.StateCheck{
@@ -124,13 +75,21 @@ func TestUnitFirewallRule(t *testing.T) {
 				},
 			},
 			{
-				// Another environment replaces the rule.
-				Config:           firewallConfig(f, "env-other", `["203.0.113.0/24"]`, ""),
-				ConfigPlanChecks: expectAction(addr, plancheck.ResourceActionDestroyBeforeCreate),
+				// Naming the API key's own environment changes nothing.
+				Config: firewallConfig(f, `["203.0.113.0/24"]`, `port_to = 8090
+  description = "web"
+  environment_id = "env-main"`),
+				ConfigPlanChecks: resource.ConfigPlanChecks{PreApply: []plancheck.PlanCheck{plancheck.ExpectEmptyPlan()}},
 			},
 			{
-				PreConfig:        func() { f.lock(func() { f.rules["env-other"] = nil }) },
-				Config:           firewallConfig(f, "env-other", `["203.0.113.0/24"]`, ""),
+				// Another environment fails at plan time.
+				Config:      firewallConfig(f, `["203.0.113.0/24"]`, `environment_id = "env-other"`),
+				PlanOnly:    true,
+				ExpectError: errRe(`This API key manages environment "main" (env-main), so its firewall rules can only be managed there.`),
+			},
+			{
+				PreConfig:        func() { f.lock(func() { f.rules["env-main"] = nil }) },
+				Config:           firewallConfig(f, `["203.0.113.0/24"]`, ""),
 				ConfigPlanChecks: expectAction(addr, plancheck.ResourceActionCreate),
 			},
 		},
@@ -142,9 +101,9 @@ func TestUnitFirewallRuleValidation(t *testing.T) {
 	resource.UnitTest(t, resource.TestCase{
 		ProtoV6ProviderFactories: protoV6ProviderFactories,
 		Steps: []resource.TestStep{
-			{Config: firewallConfig(f, "current", `["10.0.0.1/8"]`, ""), ExpectError: errRe(`has address bits set past /8; did you mean 10.0.0.0/8?`)},
-			{Config: firewallConfig(f, "current", `["anywhere"]`, "port_to = 80"), ExpectError: errRe("port_to must be at least port_from")},
-			{Config: firewallConfig(f, "missing", `["anywhere"]`, ""), ExpectError: errRe("404 (not_found): Environment not found")},
+			{Config: firewallConfig(f, `["10.0.0.1/8"]`, ""), ExpectError: errRe(`has address bits set past /8; did you mean 10.0.0.0/8?`)},
+			{Config: firewallConfig(f, `["anywhere"]`, "port_to = 80"), ExpectError: errRe("port_to must be at least port_from")},
+			{Config: firewallConfig(f, `["anywhere"]`, `environment_id = "missing"`), ExpectError: errRe("Not the API key's environment")},
 		},
 	})
 }
@@ -156,10 +115,9 @@ func TestUnitFirewallRuleReservedPort(t *testing.T) {
 		Steps: []resource.TestStep{{
 			Config: f.providerConfig() + `
 resource "runcrate_firewall_rule" "r" {
-  environment_id = "current"
-  protocol       = "tcp"
-  port_from      = 7681
-  sources        = ["anywhere"]
+  protocol  = "tcp"
+  port_from = 7681
+  sources   = ["anywhere"]
 }
 `,
 			ExpectError: errRe("Port 7681 is used by the web terminal and can't be opened."),

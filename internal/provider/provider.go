@@ -19,10 +19,8 @@ import (
 
 // Environment variables the provider reads when its arguments are not set.
 const (
-	EnvAPIKey      = "RUNCRATE_API_KEY"
-	EnvBaseURL     = "RUNCRATE_BASE_URL"
-	EnvProjectID   = "RUNCRATE_PROJECT_ID"
-	EnvEnvironment = "RUNCRATE_ENVIRONMENT"
+	EnvAPIKey  = "RUNCRATE_API_KEY"
+	EnvBaseURL = "RUNCRATE_BASE_URL"
 )
 
 // utmQuery tags the runcrate.ai links in descriptions and docs.
@@ -37,10 +35,8 @@ type RuncrateProvider struct {
 
 // RuncrateProviderModel is the provider block.
 type RuncrateProviderModel struct {
-	APIKey      types.String `tfsdk:"api_key"`
-	BaseURL     types.String `tfsdk:"base_url"`
-	ProjectID   types.String `tfsdk:"project_id"`
-	Environment types.String `tfsdk:"environment"`
+	APIKey  types.String `tfsdk:"api_key"`
+	BaseURL types.String `tfsdk:"base_url"`
 }
 
 // New returns the provider factory for version.
@@ -58,27 +54,19 @@ func (p *RuncrateProvider) Metadata(_ context.Context, _ provider.MetadataReques
 func (p *RuncrateProvider) Schema(_ context.Context, _ provider.SchemaRequest, resp *provider.SchemaResponse) {
 	resp.Schema = schema.Schema{
 		MarkdownDescription: "Manage Runcrate GPU instances, HTTPS links, SSH keys, firewall rules, volumes and schedules. " +
-			"Create an API key at [runcrate.ai](https://www.runcrate.ai/dashboard/api-keys" + utmQuery + ").",
+			"An API key manages one environment: everything the provider creates lands in the environment the key belongs to. " +
+			"Create environments, and API keys for them, in the [dashboard](https://www.runcrate.ai/dashboard/api-keys" + utmQuery + ").",
 		Attributes: map[string]schema.Attribute{
 			"api_key": schema.StringAttribute{
 				MarkdownDescription: "A Runcrate API key (`rc_live_...`). Defaults to the `RUNCRATE_API_KEY` environment variable. " +
-					"An API key belongs to one workspace and one environment, and everything the provider manages lands there.",
+					"The key belongs to one environment, and everything the provider manages lands there. " +
+					"To manage several environments, configure one provider alias per environment, each with that environment's key.",
 				Optional:  true,
 				Sensitive: true,
 			},
 			"base_url": schema.StringAttribute{
 				MarkdownDescription: "The API root. Defaults to the `RUNCRATE_BASE_URL` environment variable, then `" + client.DefaultBaseURL + "`.",
 				Optional:            true,
-			},
-			"project_id": schema.StringAttribute{
-				MarkdownDescription: "The workspace ID, sent as the `X-Project-Id` header. Defaults to the `RUNCRATE_PROJECT_ID` environment variable. " +
-					"Only needed with a session token from `runcrate login`; an API key already names its workspace.",
-				Optional: true,
-			},
-			"environment": schema.StringAttribute{
-				MarkdownDescription: "The environment to act in, by name, sent as the `X-Environment` header. Defaults to the `RUNCRATE_ENVIRONMENT` environment variable. " +
-					"An API key acts only in its own environment, so this is only useful with a session token.",
-				Optional: true,
 			},
 		},
 	}
@@ -90,7 +78,7 @@ func (p *RuncrateProvider) Configure(ctx context.Context, req provider.Configure
 	if resp.Diagnostics.HasError() {
 		return
 	}
-	for name, v := range map[string]types.String{"api_key": cfg.APIKey, "base_url": cfg.BaseURL, "project_id": cfg.ProjectID, "environment": cfg.Environment} {
+	for name, v := range map[string]types.String{"api_key": cfg.APIKey, "base_url": cfg.BaseURL} {
 		if v.IsUnknown() {
 			resp.Diagnostics.AddAttributeError(path.Root(name), "Unknown provider argument",
 				fmt.Sprintf("%s depends on a value not known until apply; set it to a known value or use its environment variable.", name))
@@ -101,24 +89,21 @@ func (p *RuncrateProvider) Configure(ctx context.Context, req provider.Configure
 	}
 
 	apiKey := firstNonEmpty(cfg.APIKey.ValueString(), os.Getenv(EnvAPIKey))
-	projectID := firstNonEmpty(cfg.ProjectID.ValueString(), os.Getenv(EnvProjectID))
 	if apiKey == "" {
 		resp.Diagnostics.AddAttributeError(path.Root("api_key"), "Missing Runcrate API key",
 			"Set api_key in the provider block or the RUNCRATE_API_KEY environment variable. Create a key at https://www.runcrate.ai/dashboard/api-keys"+utmQuery)
 		return
 	}
-	if !strings.HasPrefix(apiKey, "rc_live_") && projectID == "" {
-		resp.Diagnostics.AddAttributeError(path.Root("project_id"), "Missing workspace ID",
-			"api_key is not an API key (rc_live_...), so it is used as a session token, which needs project_id or RUNCRATE_PROJECT_ID.")
+	if !strings.HasPrefix(apiKey, "rc_live_") {
+		resp.Diagnostics.AddAttributeError(path.Root("api_key"), "Invalid Runcrate API key",
+			"Runcrate API keys start with rc_live_. Create one at https://www.runcrate.ai/dashboard/api-keys"+utmQuery)
 		return
 	}
 
 	c, err := client.New(client.Config{
-		APIKey:      apiKey,
-		BaseURL:     firstNonEmpty(cfg.BaseURL.ValueString(), os.Getenv(EnvBaseURL)),
-		ProjectID:   projectID,
-		Environment: firstNonEmpty(cfg.Environment.ValueString(), os.Getenv(EnvEnvironment)),
-		UserAgent:   fmt.Sprintf("terraform-provider-runcrate/%s (+terraform %s)", p.version, req.TerraformVersion),
+		APIKey:    apiKey,
+		BaseURL:   firstNonEmpty(cfg.BaseURL.ValueString(), os.Getenv(EnvBaseURL)),
+		UserAgent: fmt.Sprintf("terraform-provider-runcrate/%s (+terraform %s)", p.version, req.TerraformVersion),
 	})
 	if err != nil {
 		resp.Diagnostics.AddError("Invalid provider configuration", err.Error())
@@ -131,7 +116,6 @@ func (p *RuncrateProvider) Configure(ctx context.Context, req provider.Configure
 func (p *RuncrateProvider) Resources(_ context.Context) []func() resource.Resource {
 	return []func() resource.Resource{
 		NewSSHKeyResource,
-		NewEnvironmentResource,
 		NewFirewallRuleResource,
 		NewVolumeResource,
 		NewInstanceResource,
@@ -142,6 +126,8 @@ func (p *RuncrateProvider) Resources(_ context.Context) []func() resource.Resour
 
 func (p *RuncrateProvider) DataSources(_ context.Context) []func() datasource.DataSource {
 	return []func() datasource.DataSource{
+		NewEnvironmentDataSource,
+		NewSecretsDataSource,
 		NewInstanceTypesDataSource,
 		NewTemplatesDataSource,
 		NewStorageRegionsDataSource,

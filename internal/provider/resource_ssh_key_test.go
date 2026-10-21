@@ -105,7 +105,7 @@ func TestUnitProviderNeedsKey(t *testing.T) {
 	})
 }
 
-func TestUnitProviderSessionTokenNeedsProject(t *testing.T) {
+func TestUnitProviderRefusesOtherTokens(t *testing.T) {
 	resource.UnitTest(t, resource.TestCase{
 		ProtoV6ProviderFactories: protoV6ProviderFactories,
 		Steps: []resource.TestStep{{
@@ -115,7 +115,7 @@ provider "runcrate" {
 }
 data "runcrate_storage_regions" "all" {}
 `,
-			ExpectError: regexp.MustCompile(`Missing workspace ID`),
+			ExpectError: regexp.MustCompile(`Invalid Runcrate API key`),
 		}},
 	})
 }

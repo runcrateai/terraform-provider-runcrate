@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/url"
+	"sort"
 	"strconv"
 )
 
@@ -81,14 +82,6 @@ func (c *Client) ListEnvironments(ctx context.Context) ([]Environment, error) {
 	return out, err
 }
 
-func (c *Client) CreateEnvironment(ctx context.Context, name string) (*Environment, error) {
-	var out Environment
-	if _, err := c.Do(ctx, http.MethodPost, "/environments", nil, map[string]any{"name": name}, &out); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
 func (c *Client) GetEnvironment(ctx context.Context, id string) (*Environment, error) {
 	var out Environment
 	if _, err := c.Do(ctx, http.MethodGet, "/environments/"+escape(id), nil, nil, &out); err != nil {
@@ -97,17 +90,46 @@ func (c *Client) GetEnvironment(ctx context.Context, id string) (*Environment, e
 	return &out, nil
 }
 
-func (c *Client) RenameEnvironment(ctx context.Context, id, name string) (*Environment, error) {
-	var out Environment
-	if _, err := c.Do(ctx, http.MethodPatch, "/environments/"+escape(id), nil, map[string]any{"name": name}, &out); err != nil {
+// CurrentEnvironment is the environment the API key belongs to, the only one it can act in.
+// The API answers 404 for every other environment of the workspace, so the key's own is the one
+// that reads. The answer is cached for the life of the client.
+func (c *Client) CurrentEnvironment(ctx context.Context) (*Environment, error) {
+	c.envMu.Lock()
+	defer c.envMu.Unlock()
+	if c.currentEnv != nil {
+		return c.currentEnv, nil
+	}
+	envs, err := c.ListEnvironments(ctx)
+	if err != nil {
 		return nil, err
 	}
-	return &out, nil
+	// The default environment first: most keys belong to it.
+	sort.SliceStable(envs, func(i, j int) bool { return envs[i].IsDefault && !envs[j].IsDefault })
+	for _, e := range envs {
+		env, err := c.GetEnvironment(ctx, e.ID)
+		if IsNotFound(err) {
+			continue
+		}
+		if err != nil {
+			return nil, err
+		}
+		c.currentEnv = env
+		return env, nil
+	}
+	return nil, &APIError{StatusCode: http.StatusNotFound, Code: "not_found", Message: "no environment of the workspace answers for this API key"}
 }
 
-func (c *Client) DeleteEnvironment(ctx context.Context, id string) error {
-	_, err := c.Do(ctx, http.MethodDelete, "/environments/"+escape(id), nil, nil, nil)
-	return err
+// Secret is the name of a secret set in the environment; values never leave the dashboard.
+type Secret struct {
+	Key       string `json:"key"`
+	Sensitive bool   `json:"sensitive"`
+	UpdatedAt string `json:"updated_at"`
+}
+
+func (c *Client) ListSecrets(ctx context.Context) ([]Secret, error) {
+	var out []Secret
+	_, err := c.Do(ctx, http.MethodGet, "/secrets", nil, nil, &out)
+	return out, err
 }
 
 // ─── Firewall rules ─────────────────────────────────────────────────────────

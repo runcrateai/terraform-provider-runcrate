@@ -20,6 +20,7 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -45,16 +46,10 @@ var nonRetryableCodes = map[string]bool{"launch_refused": true}
 
 // Config configures a Client.
 type Config struct {
-	// APIKey is the bearer token: a Runcrate API key (rc_live_...) or a session token.
+	// APIKey is a Runcrate API key (rc_live_...). It belongs to one workspace and one environment.
 	APIKey string
 	// BaseURL is the API root, DefaultBaseURL when empty.
 	BaseURL string
-	// ProjectID is sent as X-Project-Id. The API reads it for session tokens only; an API key
-	// already belongs to one workspace.
-	ProjectID string
-	// Environment is an environment name sent as X-Environment. An API key acts only in its own
-	// environment.
-	Environment string
 	// UserAgent is sent as User-Agent.
 	UserAgent string
 	// HTTPClient defaults to a client with a 120 second timeout.
@@ -67,20 +62,24 @@ type Config struct {
 
 // Client calls the Runcrate v1 API.
 type Client struct {
-	apiKey      string
-	baseURL     *url.URL
-	projectID   string
-	environment string
-	userAgent   string
-	http        *http.Client
-	maxRetries  int
-	sleep       func(ctx context.Context, d time.Duration) error
+	apiKey     string
+	baseURL    *url.URL
+	userAgent  string
+	http       *http.Client
+	maxRetries int
+	sleep      func(ctx context.Context, d time.Duration) error
+
+	envMu      sync.Mutex
+	currentEnv *Environment
 }
 
 // New returns a Client for cfg.
 func New(cfg Config) (*Client, error) {
 	if strings.TrimSpace(cfg.APIKey) == "" {
 		return nil, errors.New("an API key is required: set api_key or the RUNCRATE_API_KEY environment variable")
+	}
+	if !strings.HasPrefix(cfg.APIKey, "rc_live_") {
+		return nil, errors.New("the API key is not a Runcrate API key: keys start with rc_live_")
 	}
 	raw := cfg.BaseURL
 	if raw == "" {
@@ -91,14 +90,12 @@ func New(cfg Config) (*Client, error) {
 		return nil, fmt.Errorf("base_url %q is not an absolute URL", raw)
 	}
 	c := &Client{
-		apiKey:      cfg.APIKey,
-		baseURL:     base,
-		projectID:   cfg.ProjectID,
-		environment: cfg.Environment,
-		userAgent:   cfg.UserAgent,
-		http:        cfg.HTTPClient,
-		maxRetries:  cfg.MaxRetries,
-		sleep:       cfg.Sleep,
+		apiKey:     cfg.APIKey,
+		baseURL:    base,
+		userAgent:  cfg.UserAgent,
+		http:       cfg.HTTPClient,
+		maxRetries: cfg.MaxRetries,
+		sleep:      cfg.Sleep,
 	}
 	if c.http == nil {
 		c.http = &http.Client{Timeout: defaultTimeout}
@@ -212,12 +209,6 @@ func (c *Client) Do(ctx context.Context, method, path string, query url.Values, 
 		req.Header.Set("User-Agent", c.userAgent)
 		if payload != nil {
 			req.Header.Set("Content-Type", "application/json")
-		}
-		if c.projectID != "" {
-			req.Header.Set("X-Project-Id", c.projectID)
-		}
-		if c.environment != "" {
-			req.Header.Set("X-Environment", c.environment)
 		}
 
 		resp, err := c.http.Do(req)

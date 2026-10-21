@@ -17,6 +17,8 @@ var (
 	_ datasource.DataSource = &InstanceTypesDataSource{}
 	_ datasource.DataSource = &TemplatesDataSource{}
 	_ datasource.DataSource = &StorageRegionsDataSource{}
+	_ datasource.DataSource = &EnvironmentDataSource{}
+	_ datasource.DataSource = &SecretsDataSource{}
 )
 
 // ─── runcrate_instance_types ────────────────────────────────────────────────
@@ -287,5 +289,134 @@ func (d *StorageRegionsDataSource) Read(ctx context.Context, _ datasource.ReadRe
 	for _, r := range list {
 		m.Regions = append(m.Regions, storageRegionModel{ID: types.StringValue(r.ID), Name: types.StringValue(r.Name)})
 	}
+	resp.Diagnostics.Append(resp.State.Set(ctx, m)...)
+}
+
+// ─── runcrate_environment ───────────────────────────────────────────────────
+
+func NewEnvironmentDataSource() datasource.DataSource { return &EnvironmentDataSource{} }
+
+// EnvironmentDataSource reads the environment the API key belongs to.
+type EnvironmentDataSource struct{ client *client.Client }
+
+type environmentModel struct {
+	ID                 types.String  `tfsdk:"id"`
+	Name               types.String  `tfsdk:"name"`
+	IsDefault          types.Bool    `tfsdk:"is_default"`
+	MonthlyBudgetUSD   types.Float64 `tfsdk:"monthly_budget_usd"`
+	MonthToDateUSD     types.Float64 `tfsdk:"month_to_date_usd"`
+	BudgetRemainingUSD types.Float64 `tfsdk:"budget_remaining_usd"`
+	CreatedAt          types.String  `tfsdk:"created_at"`
+}
+
+func (d *EnvironmentDataSource) Metadata(_ context.Context, req datasource.MetadataRequest, resp *datasource.MetadataResponse) {
+	resp.TypeName = req.ProviderTypeName + "_environment"
+}
+
+func (d *EnvironmentDataSource) Schema(_ context.Context, _ datasource.SchemaRequest, resp *datasource.SchemaResponse) {
+	resp.Schema = schema.Schema{
+		MarkdownDescription: "The environment the API key belongs to: everything this provider manages lands there. " +
+			"An API key manages one environment; create environments, set their budgets and make keys for them in the " +
+			"[dashboard](https://www.runcrate.ai/dashboard" + utmQuery + ").",
+		Attributes: map[string]schema.Attribute{
+			"id":                   schema.StringAttribute{Computed: true, MarkdownDescription: "The environment ID."},
+			"name":                 schema.StringAttribute{Computed: true, MarkdownDescription: "The environment name."},
+			"is_default":           schema.BoolAttribute{Computed: true, MarkdownDescription: "Whether it is the workspace's default environment."},
+			"monthly_budget_usd":   schema.Float64Attribute{Computed: true, MarkdownDescription: "The monthly budget in US dollars, if one is set. Launches stop when it is reached."},
+			"month_to_date_usd":    schema.Float64Attribute{Computed: true, MarkdownDescription: "What the environment has spent this month, in US dollars."},
+			"budget_remaining_usd": schema.Float64Attribute{Computed: true, MarkdownDescription: "What is left of the monthly budget, in US dollars, if one is set."},
+			"created_at":           schema.StringAttribute{Computed: true, MarkdownDescription: "When the environment was created."},
+		},
+	}
+}
+
+func (d *EnvironmentDataSource) Configure(_ context.Context, req datasource.ConfigureRequest, resp *datasource.ConfigureResponse) {
+	d.client = clientFrom(req.ProviderData, &resp.Diagnostics)
+}
+
+func (d *EnvironmentDataSource) Read(ctx context.Context, _ datasource.ReadRequest, resp *datasource.ReadResponse) {
+	env, err := d.client.CurrentEnvironment(ctx)
+	if err != nil {
+		apiError(&resp.Diagnostics, "read the API key's environment", err)
+		return
+	}
+	resp.Diagnostics.Append(resp.State.Set(ctx, environmentModel{
+		ID:                 types.StringValue(env.ID),
+		Name:               types.StringValue(env.Name),
+		IsDefault:          types.BoolValue(env.IsDefault),
+		MonthlyBudgetUSD:   float64Value(env.MonthlyBudgetUSD),
+		MonthToDateUSD:     float64Value(env.MonthToDateUSD),
+		BudgetRemainingUSD: float64Value(env.BudgetRemainingUSD),
+		CreatedAt:          types.StringValue(env.CreatedAt),
+	})...)
+}
+
+// ─── runcrate_secrets ───────────────────────────────────────────────────────
+
+func NewSecretsDataSource() datasource.DataSource { return &SecretsDataSource{} }
+
+// SecretsDataSource lists the names of the secrets set in the API key's environment.
+type SecretsDataSource struct{ client *client.Client }
+
+type secretsModel struct {
+	Names   types.List    `tfsdk:"names"`
+	Secrets []secretModel `tfsdk:"secrets"`
+}
+
+type secretModel struct {
+	Key       types.String `tfsdk:"key"`
+	Sensitive types.Bool   `tfsdk:"sensitive"`
+	UpdatedAt types.String `tfsdk:"updated_at"`
+}
+
+func (d *SecretsDataSource) Metadata(_ context.Context, req datasource.MetadataRequest, resp *datasource.MetadataResponse) {
+	resp.TypeName = req.ProviderTypeName + "_secrets"
+}
+
+func (d *SecretsDataSource) Schema(_ context.Context, _ datasource.SchemaRequest, resp *datasource.SchemaResponse) {
+	resp.Schema = schema.Schema{
+		MarkdownDescription: "The names of the secrets set in the API key's environment. Every machine launched there gets them as " +
+			"environment variables. Secret values are set in the [dashboard](https://www.runcrate.ai/dashboard" + utmQuery + ") " +
+			"and never leave it, so they never reach Terraform or its state.",
+		Attributes: map[string]schema.Attribute{
+			"names": schema.ListAttribute{
+				Computed:            true,
+				ElementType:         types.StringType,
+				MarkdownDescription: "The secret names, in order.",
+			},
+			"secrets": schema.ListNestedAttribute{
+				Computed:            true,
+				MarkdownDescription: "The secrets, by name.",
+				NestedObject: schema.NestedAttributeObject{
+					Attributes: map[string]schema.Attribute{
+						"key":        schema.StringAttribute{Computed: true, MarkdownDescription: "The environment variable name."},
+						"sensitive":  schema.BoolAttribute{Computed: true, MarkdownDescription: "Whether the dashboard hides the value once saved."},
+						"updated_at": schema.StringAttribute{Computed: true, MarkdownDescription: "When the value last changed."},
+					},
+				},
+			},
+		},
+	}
+}
+
+func (d *SecretsDataSource) Configure(_ context.Context, req datasource.ConfigureRequest, resp *datasource.ConfigureResponse) {
+	d.client = clientFrom(req.ProviderData, &resp.Diagnostics)
+}
+
+func (d *SecretsDataSource) Read(ctx context.Context, _ datasource.ReadRequest, resp *datasource.ReadResponse) {
+	list, err := d.client.ListSecrets(ctx)
+	if err != nil {
+		apiError(&resp.Diagnostics, "list secrets", err)
+		return
+	}
+	m := secretsModel{Secrets: make([]secretModel, 0, len(list))}
+	names := make([]string, 0, len(list))
+	for _, s := range list {
+		names = append(names, s.Key)
+		m.Secrets = append(m.Secrets, secretModel{Key: types.StringValue(s.Key), Sensitive: types.BoolValue(s.Sensitive), UpdatedAt: types.StringValue(s.UpdatedAt)})
+	}
+	namesList, diags := types.ListValueFrom(ctx, types.StringType, names)
+	resp.Diagnostics.Append(diags...)
+	m.Names = namesList
 	resp.Diagnostics.Append(resp.State.Set(ctx, m)...)
 }
