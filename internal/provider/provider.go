@@ -30,7 +30,8 @@ var _ provider.Provider = &RuncrateProvider{}
 
 // RuncrateProvider is the Runcrate provider.
 type RuncrateProvider struct {
-	version string
+	version   string
+	userAgent string
 }
 
 // RuncrateProviderModel is the provider block.
@@ -41,8 +42,13 @@ type RuncrateProviderModel struct {
 
 // New returns the provider factory for version.
 func New(version string) func() provider.Provider {
+	return NewWithUserAgent(version, "")
+}
+
+// NewWithUserAgent returns the provider factory for version with an optional explicit User-Agent.
+func NewWithUserAgent(version, userAgent string) func() provider.Provider {
 	return func() provider.Provider {
-		return &RuncrateProvider{version: version}
+		return &RuncrateProvider{version: version, userAgent: strings.TrimSpace(userAgent)}
 	}
 }
 
@@ -100,10 +106,14 @@ func (p *RuncrateProvider) Configure(ctx context.Context, req provider.Configure
 		return
 	}
 
+	userAgent := p.userAgent
+	if userAgent == "" {
+		userAgent = fmt.Sprintf("terraform-provider-runcrate/%s (+terraform %s)", p.version, req.TerraformVersion)
+	}
 	c, err := client.New(client.Config{
 		APIKey:    apiKey,
 		BaseURL:   firstNonEmpty(cfg.BaseURL.ValueString(), os.Getenv(EnvBaseURL)),
-		UserAgent: fmt.Sprintf("terraform-provider-runcrate/%s (+terraform %s)", p.version, req.TerraformVersion),
+		UserAgent: userAgent,
 	})
 	if err != nil {
 		resp.Diagnostics.AddError("Invalid provider configuration", err.Error())
